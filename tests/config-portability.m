@@ -292,7 +292,7 @@ static void DPCheckPages(void) {
     NSView *behavior = DPGroupTitled(page, @"Behavior");
     expect(behavior && DPVisible(DPLabelShowing(behavior, @"Scroll Page Behind")), @"the command bar page keeps its ordinary options");
     expect(!DPVisible(DPLabelShowing(behavior, @"Hide New Tab Until Opened")) && !DPVisible(DPLabelShowing(behavior, @"Open the Bar Instantly")), @"and hides the experimental ones");
-    expectEqual(@(DPVisibleRowsIn(behavior)), @2, @"Behavior shows two rows");
+    expectEqual(@(DPVisibleRowsIn(behavior)), @3, @"Behavior shows three rows");
 
     DPSaveOn(@"commandBarHideTab", YES);
     [page sync];
@@ -303,13 +303,13 @@ static void DPCheckPages(void) {
     expect(DPVisible(DPLabelShowing(behavior, @"Open the Bar Instantly")) && DPVisible(DPLabelShowing(behavior, @"Hide New Tab Until Opened")), @"an option that is on keeps the one it needs in view");
     DPSaveOn(@"commandBarSpare", NO);
     [page sync];
-    expectEqual(@(DPVisibleRowsIn(behavior)), @2, @"turning them off hides them again");
+    expectEqual(@(DPVisibleRowsIn(behavior)), @3, @"turning them off hides them again");
     DPSetShowsExperimental(YES);
     [page sync];
-    expectEqual(@(DPVisibleRowsIn(behavior)), @4, @"Show Experimental Tweaks reveals them live");
+    expectEqual(@(DPVisibleRowsIn(behavior)), @5, @"Show Experimental Tweaks reveals them live");
     DPSetShowsExperimental(NO);
     [page sync];
-    expectEqual(@(DPVisibleRowsIn(behavior)), @2, @"and hides them again");
+    expectEqual(@(DPVisibleRowsIn(behavior)), @3, @"and hides them again");
 
     DPPageView *little = [[DPPageView alloc] initWithPatch:DPPatchNamed(@"littleDia")];
     expect(DPVisible(DPLabelShowing(little, @"Remember Size and Position")) && DPVisible(DPLabelShowing(little, @"Open Links from Tabs")) &&
