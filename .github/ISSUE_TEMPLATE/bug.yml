@@ -72,6 +72,9 @@ body:
         - Merge Subdomains
         - Close Tabs from Tab Switcher
         - Open New Tabs Next to Current
+        - Show Tabs as a Tree
+        - Open Links as Child Tabs
+        - Open New Tabs as Child Tabs
         - Hide Sleeping Tabs
         - Open New Tabs in Command Bar
         - Compact Command Bar

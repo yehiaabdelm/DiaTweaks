@@ -2,6 +2,7 @@
 #import "Patches/CommandBar/Tabs.h"
 #import "Patches/CommandBar/CommandBarOverlay.h"
 #import "Commands/GroupTabs/GroupTabs.h"
+#import "Patches/TreeTabs/TreeTabs.h"
 #import <objc/message.h>
 
 extern DPPatch DPNewTabNextToCurrent;
@@ -14,6 +15,7 @@ static char DPStateKey, DPRelayKey;
 @property(strong) NSMutableDictionary<NSString *, NSString *> *originOf;
 @property(strong) NSMutableDictionary<NSString *, NSString *> *barOrigin;
 @property(copy) NSString *fromTabID;
+@property(copy) NSString *placingID;  // Hidden in the tree until it's moved.
 @property long long fromSession;
 @end
 
@@ -115,7 +117,10 @@ static NSString *DPAddressOf(id tab) {
 static void DPNote(NSWindow *window);
 
 static void DPDoneMoving(NSWindow *window, DPNextTabs *state) {
+    if (state.placingID) DPTTLog(@"done moving %@", DPTTName(state.placingID));
     state.moving = NO;
+    DPTTHideUntilPlaced(state.placingID, NO);
+    state.placingID = nil;
     state.knownIDs = [NSSet setWithArray:DPTabIDs(window)];
     state.lastFrontID = DPActiveTabID(window);
     // A bar kept while this move ran went unseen.
@@ -128,7 +133,7 @@ static void DPMoveNextTo(NSWindow *window, NSString *newID, NSString *fromID, lo
     NSMutableArray<NSString *> *others = [DPTabIDs(window) mutableCopy];
     NSUInteger newIndex = [others indexOfObject:newID];
     [others removeObject:newID];
-    NSUInteger fromIndex = [others indexOfObject:fromID];
+    NSUInteger fromIndex = [others indexOfObject:DPTTPlaceAfter(others, fromID)];
     if (newIndex == NSNotFound || fromIndex == NSNotFound || newIndex == fromIndex + 1) return DPDoneMoving(window, state);
 
     void (^finish)(void) = ^{ DPDoneMoving(window, state); };
@@ -138,7 +143,7 @@ static void DPMoveNextTo(NSWindow *window, NSString *newID, NSString *fromID, lo
         NSMutableArray<NSString *> *after = [DPTabIDs(window) mutableCopy];
         NSUInteger start = [after indexOfObject:newID];
         [after removeObject:newID];
-        NSUInteger currentFrom = [after indexOfObject:fromID];
+        NSUInteger currentFrom = [after indexOfObject:DPTTPlaceAfter(after, fromID)];
         if (start == NSNotFound || currentFrom == NSNotFound || currentFrom < start) return finish();
         DPAskGroups(delegate, browser, ^(NSArray *groups) {
             if (!DPNewTabNextToCurrent.on) return finish();
@@ -165,21 +170,32 @@ static void DPPlace(NSWindow *window, NSString *newID, NSString *fromID, long lo
 // A tab the command bar opened has no page to move until a result loads in it, so it's placed once the bar keeps it.
 static void DPPlaceKept(NSWindow *window, NSString *tabID, NSString *originID, DPNextTabs *state, int tries) {
     id browser = DPBrowserOfWindow(window), tab = DPScriptTab(window, tabID), origin = DPScriptTab(window, originID);
-    if (!DPNewTabNextToCurrent.on || DPGet(window, &DPStateKey) != state || !DPGroupingDelegate(browser) || !tab || !origin) return;
+    if (!DPNewTabNextToCurrent.on || DPGet(window, &DPStateKey) != state || !DPGroupingDelegate(browser) || !tab || !origin) {
+        DPTTLog(@"not placing %@: tab %@, origin %@, mover %@", DPTTName(tabID), tab ? @"ok" : @"gone", origin ? @"ok" : @"gone", DPGroupingDelegate(browser) ? @"ok" : @"missing");
+        return DPTTHideUntilPlaced(tabID, NO);
+    }
     NSString *url = DPAddressOf(tab), *originURL = DPAddressOf(origin);
     // Another tab at the same address would be moved in its place.
     for (id other in DPScriptTabs(DPScriptWindow(window)))
-        if (![DPTabID(other) isEqual:tabID] && url && [DPAddressOf(other) isEqual:url]) return;
+        if (![DPTabID(other) isEqual:tabID] && url && [DPAddressOf(other) isEqual:url]) {
+            DPTTLog(@"not placing %@: another tab is open at %@", DPTTName(tabID), url);
+            return DPTTHideUntilPlaced(tabID, NO);
+        }
     long long fromSession = [state.fromTabID isEqual:originID] ? state.fromSession : (originURL ? DPSessionAt(browser, originURL, 0) : 0);
     long long sid = url && !state.moving ? DPSessionAt(browser, url, fromSession) : 0;
     if (sid <= 0) {
-        if (tries <= 0) return;
+        if (tries <= 0) {
+            DPTTLog(@"gave up placing %@: no page loaded in it to move (url %@)", DPTTName(tabID), url);
+            return DPTTHideUntilPlaced(tabID, NO);
+        }
         return (void)dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
             DPPlaceKept(window, tabID, originID, state, tries - 1);
         });
     }
     state.originOf[tabID] = originID;
     state.moving = YES;
+    state.placingID = tabID;
+    DPTTAdoptNewTab(tabID, originID);
     DPMoveNextTo(window, tabID, originID, fromSession, @(sid), state);
 }
 
@@ -212,6 +228,9 @@ static BOOL DPOpenNextToCurrent(NSWindow *window) {
     if (!created) return tab != nil;
     state.originOf[created] = from;
     state.moving = YES;
+    state.placingID = created;
+    DPTTHideUntilPlaced(created, YES);
+    DPTTAdoptNewTab(created, from);
     dispatch_async(dispatch_get_main_queue(), ^{ DPPlace(window, created, from, fromSession, before, state, 20); });
     return YES;
 }
@@ -269,7 +288,10 @@ static void DPReturnTo(NSWindow *window, NSString *originID, NSString *expectedF
 static void DPNoteBar(NSWindow *window, DPNextTabs *state, NSString *active, NSSet<NSString *> *now) {
     DPCommandBarOverlay *bar = DPCommandBar.on ? DPGet(window, &DPOverlayKey) : nil;
     NSString *open = DPTabID(bar.openedTab), *over = DPTabID(bar.returnTab);
-    if (open && over) state.barOrigin[open] = over;
+    if (open && over) {
+        state.barOrigin[open] = over;
+        DPTTHideUntilPlaced(open, YES);  // Out of sight at the end of the list until it's moved.
+    }
     for (NSString *tab in state.barOrigin.allKeys)
         if (![now containsObject:tab] || ![now containsObject:state.barOrigin[tab]]) [state.barOrigin removeObjectForKey:tab];
     // Dia may keep showing the tab the bar came from while it keeps the bar's tab, so a bar that is gone is enough to go on.
