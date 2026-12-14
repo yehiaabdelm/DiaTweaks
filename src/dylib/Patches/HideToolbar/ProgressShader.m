@@ -1,6 +1,13 @@
 #import "HideToolbar.h"
 #import <Metal/Metal.h>
 
+// The macOS 15 SDK renamed this flag; older SDKs, as in older Command Line Tools, only have the old name.
+#if defined(__MAC_15_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_15_0
+#define DPPipelineBindingInfo MTLPipelineOptionBindingInfo
+#else
+#define DPPipelineBindingInfo MTLPipelineOptionArgumentInfo
+#endif
+
 static NSString *const DPShaderInputs[] = {@"progress", @"resolution", @"intensity", @"cycleProgress", @"primaryColor", @"secondaryColor"};
 enum { DPInputCount = sizeof DPShaderInputs / sizeof *DPShaderInputs };
 static id<MTLRenderPipelineState> DPPipeline;
@@ -24,7 +31,7 @@ static BOOL DPLoadShader(void) {
         color.sourceRGBBlendFactor = color.sourceAlphaBlendFactor = MTLBlendFactorOne;
         color.destinationRGBBlendFactor = color.destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
         MTLRenderPipelineReflection *reflection;
-        id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:descriptor options:MTLPipelineOptionBindingInfo
+        id<MTLRenderPipelineState> pipeline = [device newRenderPipelineStateWithDescriptor:descriptor options:DPPipelineBindingInfo
                                                                                 reflection:&reflection error:nil];
         NSUInteger found = 0;
         for (NSUInteger i = 0; i < DPInputCount; i++)
